@@ -65,6 +65,7 @@ jobs:
             echo "Removing unused Xcode: $app"
             sudo rm -rf "$app" || true
           done
+          sudo mdutil -a -i off 2>/dev/null || true
           sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes/* 2>/dev/null || true
           rm -rf "$HOME/Library/Developer/Xcode/iOS DeviceSupport"/* 2>/dev/null || true
           df -h
@@ -99,10 +100,20 @@ jobs:
           bash scripts/build-mac.sh images
           df -h
 
+      - name: Cache TurnipMetal bundle
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/turnip-metal/work/TurnipMetal.bundle
+          key: turnip-macos26-${{ hashFiles('source/userland/metal/**', 'source/scripts/build-turnip-metal.py') }}
+
       - name: Build TurnipMetal driver (build-mac.sh driver)
         working-directory: ${{ github.workspace }}/source
         run: |
-          bash scripts/build-mac.sh driver
+          if [ -d "${{ github.workspace }}/turnip-metal/work/TurnipMetal.bundle" ]; then
+            echo "Using cached TurnipMetal.bundle"
+          else
+            bash scripts/build-mac.sh driver
+          fi
           df -h
 
       - name: Build userdata system image (build-mac.sh system)
@@ -112,13 +123,7 @@ jobs:
           rm -f "${{ github.workspace }}/first-start/userdata-root.simg"
           df -h
 
-      - name: Build redistributable installer pack (build-mac.sh pack)
-        working-directory: ${{ github.workspace }}/source
-        run: |
-          bash scripts/build-mac.sh pack "${{ inputs.version }}"
-          df -h
-
-      - name: Assemble custom installer.img and installer.json (no Apple files)
+      - name: Fetch official 0.4.10 installer and reuse verified APFS data seed
         working-directory: ${{ github.workspace }}/source
         env:
           OFFICIAL_URL: https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/download/0.4.10/installer.img
@@ -127,6 +132,50 @@ jobs:
           export PATH="${{ github.workspace }}/tools/env/bin:$PATH"
           curl -fsSL --retry 3 "$OFFICIAL_URL" -o "${{ github.workspace }}/official-0.4.10.img"
           echo "$OFFICIAL_SHA  ${{ github.workspace }}/official-0.4.10.img" | shasum -a 256 -c -
+          python3 - "${{ github.workspace }}/official-0.4.10.img" "${{ github.workspace }}/pack/seed" <<'PY'
+          import hashlib, json, subprocess, sys
+          from pathlib import Path
+          img, out = Path(sys.argv[1]), Path(sys.argv[2])
+          sys.path.insert(0, 'scripts')
+          import start_image
+
+          def archived(data):
+              found, entries, at = [], {}, 0
+              while data[at:at + 6] == b'070701':
+                  fields = [int(data[at + 6 + 8 * i:at + 14 + 8 * i], 16) for i in range(13)]
+                  name = data[at + 110:at + 110 + fields[11] - 1].decode()
+                  body = at + 110 + fields[11]
+                  body += -body % 4
+                  at = body + fields[6]
+                  at += -at % 4
+                  if name == 'TRAILER!!!':
+                      found.append(entries)
+                      entries = {}
+                  else:
+                      entries[name] = (fields[1], data[body:body + fields[6]])
+              return found
+
+          _, _, both, _, _ = start_image.boot_parts(img.read_bytes())
+          _, pack = archived(subprocess.run(['zstd', '-dcq'], input=both, capture_output=True, check=True).stdout)
+          out.mkdir(parents=True, exist_ok=True)
+          for name in ('seed.dbr', 'sizes.bin', 'sizes.json'):
+              (out / name).write_bytes(pack[f'pack/seed/{name}'][1])
+          meta = json.loads((out / 'sizes.json').read_text())
+          got = hashlib.sha256((out / 'seed.dbr').read_bytes()).hexdigest()
+          assert got == meta['seed'], f'seed sha mismatch: {got} != {meta["seed"]}'
+          print(f'Extracted verified APFS data seed: {len(meta["sizes"])} sizes, sha256={got}')
+          PY
+
+      - name: Build redistributable installer pack (build-mac.sh pack)
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          bash scripts/build-mac.sh pack "${{ inputs.version }}"
+          df -h
+
+      - name: Assemble custom installer.img and installer.json (no Apple files)
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          export PATH="${{ github.workspace }}/tools/env/bin:$PATH"
           mkdir -p "${{ github.workspace }}/out"
           python3 scripts/build-installer.py \
             --pack "${{ github.workspace }}/pack/${{ inputs.version }}" \
