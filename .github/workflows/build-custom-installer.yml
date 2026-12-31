@@ -80,6 +80,14 @@ jobs:
           python3 scripts/check-heat-limit.py
           python3 scripts/check-memory-speed.py
           python3 scripts/check-status.py
+          python3 - <<'PY'
+          import tomllib
+          b = tomllib.loads(open('board.toml', encoding='utf-8').read())
+          args = [a for a in b['payload']['kernel_args'] if not a.startswith(('usb=', 'build-tag='))]
+          merged = ' '.join(['usb=4', 'exec-log=1', 'build-tag=a', 'gpu-turnip=1', *args])
+          print(f'Merged kernel cmdline length: {len(merged)} bytes (limit 1000)')
+          assert len(merged) <= 995, f'Kernel cmdline too long: {len(merged)} bytes'
+          PY
 
       - name: Prepare build tools (build-mac.sh tools)
         working-directory: ${{ github.workspace }}/source
@@ -100,21 +108,26 @@ jobs:
           bash scripts/build-mac.sh images
           df -h
 
-      - name: Cache TurnipMetal bundle
-        uses: actions/cache@v4
+      - name: Restore TurnipMetal cache
+        id: cache-turnip
+        uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/turnip-metal/work/TurnipMetal.bundle
           key: turnip-macos26-${{ hashFiles('source/userland/metal/**', 'source/scripts/build-turnip-metal.py') }}
 
       - name: Build TurnipMetal driver (build-mac.sh driver)
+        if: steps.cache-turnip.outputs.cache-hit != 'true'
         working-directory: ${{ github.workspace }}/source
         run: |
-          if [ -d "${{ github.workspace }}/turnip-metal/work/TurnipMetal.bundle" ]; then
-            echo "Using cached TurnipMetal.bundle"
-          else
-            bash scripts/build-mac.sh driver
-          fi
+          bash scripts/build-mac.sh driver
           df -h
+
+      - name: Save TurnipMetal cache
+        if: steps.cache-turnip.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/turnip-metal/work/TurnipMetal.bundle
+          key: ${{ steps.cache-turnip.outputs.cache-primary-key }}
 
       - name: Build userdata system image (build-mac.sh system)
         working-directory: ${{ github.workspace }}/source

@@ -29,7 +29,7 @@ extern "C" {volatile uint32_t native_dpu_pipes[54];}
 // [34] flush at the end, [35] interface 1 frame count before, [36] after. Every level: [37] and [38] the horizontal sync control of interfaces
 // 1 and 2 (pulse width, period << 16), which with the vsync period names the panel mode the boot loader set.
 extern "C" {volatile uint32_t native_dpu_more[40];}
-// Opt-in liuqin DFPS telemetry (boot argument liuqin-dfps=120):
+// Opt-in liuqin DFPS telemetry (boot argument dfps=120):
 // [0] action, [1] pre Hz*1000, [2] post Hz*1000, [3] pre vtotal, [4] dsi0 total, [5] dsi1 total,
 // [6] ctl0 intf_active, [7] post vtotal, [8] flush wait us (0xffffffff = timeout).
 extern "C" {volatile uint32_t liuqin_dfps_stats[12];}
@@ -296,7 +296,7 @@ void dpuThread(void *, wait_result_t) {
 extern "C" void sheng_dpu_probe(void) {
     unsigned enabled = 0, dfps = 0;
     PE_parse_boot_argn("dpu", &enabled, sizeof enabled);
-    PE_parse_boot_argn("liuqin-dfps", &dfps, sizeof dfps);
+    PE_parse_boot_argn("dfps", &dfps, sizeof dfps);
     if ((!enabled && !dfps) || enabled > 3 || native_dpu_stats[0]) return;
     gLevel = enabled ? enabled : 1u;
     gDfpsTarget = dfps;
