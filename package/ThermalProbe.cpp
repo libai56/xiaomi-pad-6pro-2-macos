@@ -185,7 +185,8 @@ void sampleDomains() {
 void heatThread(void *, wait_result_t) {
     static const uint8_t group[4] = {THERMAL_GROUP_CPU_D0, THERMAL_GROUP_CPU_D1, THERMAL_GROUP_CPU_D2, THERMAL_GROUP_GPU};
     heat_limit limit[4] = {{HEAT_FULL, 0}, {HEAT_FULL, 0}, {HEAT_FULL, 0}, {HEAT_FULL, 0}};
-    bool limited = false, saver = false;
+    bool limited = false;
+    uint32_t lastMode = 0;
     unsigned looks = 0;
     for (;;) {
         IOSleep(HEAT_PERIOD_MS);
@@ -194,15 +195,17 @@ void heatThread(void *, wait_result_t) {
             sampleTemperatures();
             __atomic_clear(&gBusy, __ATOMIC_RELEASE);
         }
-        if (saver != (sheng_power_mode == 1)) {
-            saver = !saver;
-            IOLog("liuqin heat: Low Power Mode %s\n", saver ? "on" : "off");
+        const uint32_t mode = __atomic_load_n(&sheng_power_mode, __ATOMIC_ACQUIRE);
+        if (mode != lastMode) {
+            IOLog("liuqin heat: power mode %u -> %u\n", lastMode, mode);
+            lastMode = mode;
         }
+        const bool saver = (mode == 1u);
         bool now = false;
         int32_t mc[4];
         for (unsigned i = 0; i < 4; ++i) mc[i] = native_thermal_now[group[i]];
         for (unsigned i = 0; i < 4; ++i) {
-            heat_limit_next(&limit[i], i < 3 ? HEAT_CPU_MC : HEAT_GPU_MC, heat_limit_by(i, mc));
+            heat_limit_next_mode(&limit[i], i, mode, heat_limit_by(i, mc));
             native_heat_limit_pm[i] = saver && heat_limit_saver(i) < limit[i].pm ? heat_limit_saver(i) : limit[i].pm;
             now |= limit[i].pm != HEAT_FULL;
         }
@@ -210,7 +213,7 @@ void heatThread(void *, wait_result_t) {
         if (now == limited && (!now || ++looks < 60000 / HEAT_PERIOD_MS)) continue;
         limited = now;
         looks = 0;
-        IOLog("liuqin heat: %d %d %d mC, GPU %d mC: limits %u %u %u and %u per mille\n", native_thermal_now[group[0]],
+        IOLog("liuqin heat: mode=%u %d %d %d mC, GPU %d mC: limits %u %u %u and %u per mille\n", mode, native_thermal_now[group[0]],
               native_thermal_now[group[1]], native_thermal_now[group[2]], native_thermal_now[group[3]], limit[0].pm, limit[1].pm,
               limit[2].pm, limit[3].pm);
     }

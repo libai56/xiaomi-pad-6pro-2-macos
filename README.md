@@ -1,16 +1,36 @@
 <div align="center">
 
-# 小米平板 6 pro运行原生macOS
+# 小米平板 6 Pro 原生 macOS Turbo 版 (`xiaomi-pad-6pro-macos-turbo`)
 
-小米平板 6 Pro（`liuqin`，骁龙 8+ Gen 1）直接运行 macOS 27，支持触屏、弹出式屏幕键盘、键盘保护套和快充，可以登录 Apple 账户。
+小米平板 6 Pro（`liuqin`，骁龙 8+ Gen 1）高性能原生 macOS 27.3 发行版：基于 [fangjiejiee/xiaomi-pad-6pro-2-macos](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos)（BSD-2-Clause-Patent），主打**菜单栏一键四档性能模式（均衡 / 省电 / 高性能 / 极速跑分）**、**单核 LPDDR5 3196 MHz 防掉频**、**平板自托管原生编译**，以及后续的 **120 Hz/144 Hz 高刷** 与 **Adreno 730 深度性能优化**。
 
-不是虚拟机、远程桌面或模拟器：macOS 的内核直接运行在平板上。
+不是虚拟机、远程桌面或模拟器：macOS 的内核直接运行在平板上，连构建本系统本身的编译流程也可以直接在平板上完成。
 
-[![最新版本](https://img.shields.io/github/v/release/fangjiejiee/xiaomi-pad-6pro-2-macos?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/latest) ![macOS](https://img.shields.io/badge/macOS-27.3_beta-lightgrey) ![设备](https://img.shields.io/badge/liuqin-12_GB_%2B_256_GB-orange) [![许可](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
+[![最新版本](https://img.shields.io/github/v/release/menglilongxia/xiaomi-pad-6pro-macos-turbo?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/menglilongxia/xiaomi-pad-6pro-macos-turbo/releases/latest) ![macOS](https://img.shields.io/badge/macOS-27.3_beta-lightgrey) ![设备](https://img.shields.io/badge/liuqin-12_GB_%2B_512_GB_/_256_GB-orange) [![许可](https://img.shields.io/badge/license-BSD--2--Clause--Patent-blue)](LICENSE)
 
-[支持状态](#支持状态) · [已知问题](#已知问题) · [支持的机型](#支持的机型) · [安装](#安装) · [关于 Mac & Android 双系统](#关于-mac--android-双系统) · [关于更新](#关于更新) · [赞助](#赞助) · [更新历史](#更新历史) · [鸣谢](#鸣谢)
+[Turbo 特性](#turbo-特性) · [支持状态](#支持状态) · [已知问题](#已知问题) · [支持的机型](#支持的机型) · [安装](#安装) · [关于 Mac & Android 双系统](#关于-mac--android-双系统) · [关于更新](#关于更新) · [更新历史](#更新历史) · [鸣谢](#鸣谢)
 
 </div>
+
+## Turbo 特性
+
+### 四档动态性能模式（免重启即时切换）
+
+通过菜单栏 **MiPadTools → 性能模式**（免输密码一键切换）或终端 `sudo sysctl kern.unixnu_power_mode=0|1|2|3` 实时生效：
+
+| 模式 | `kern.unixnu_power_mode` | MiPadTools 档位 | 温控墙（105°C 硬件熔断常驻） | CPU / GPU / LPDDR5 策略 |
+| --- | :---: | :---: | --- | --- |
+| **均衡（默认）** | `0` | 关 | CPU / GPU 85°C | 原始动态调频，适合日常续航与手持使用 |
+| **省电** | `1` | 系统低电量模式 | CPU / GPU 85°C + 限频 | P 核 65% / 超大核 60% / GPU 45% |
+| **高性能** | `2` | `50%` | CPU 92°C / GPU 90°C（快速回温解限） | 锁定 LPDDR5 3196 MHz（解决单核掉回 2092 MHz），P 核底频 70%，GPU 底频 580 MHz |
+| **极速跑分** | `3` | `100%` | CPU 95°C / GPU 92°C（最快回温解限） | 亮屏时 CPU 三丛集（2016/2745/3187 MHz）+ L3 + GPU 900 MHz + LPDDR5 3196 MHz 全锁满血；息屏自动回落低频 |
+
+> 安全边界：所有模式均保留 `105°C` 硬保护强制降频，且保留电池 `45°C` 快充保护；建议跑分前拔掉 67W 快充线或配合散热背夹。
+
+### 路线图
+- **Phase 1（`v0.5.0`）**：四档动态性能模式 + 菜单栏一键切换 + 单核 LPDDR5 3196 MHz 防掉频 + 平板原生自托管编译链（12 GB 内存自动并发保护）。
+- **Phase 2**：解锁内置屏幕 **120 Hz / 144 Hz** 高刷新率。
+- **Phase 3**：Adreno 730 `LLCC` 系统级缓存启用、UBWC / 渲染管线调优与 Wi-Fi 入站 ARP 修复，正面冲击 UniXNU-Bench 榜首。
 
 ## 支持状态
 
@@ -230,6 +250,7 @@ macOS 自己的“软件更新”装不上，请在系统设置里关掉自动�
 
 | 项目 | 用在哪里 |
 | --- | --- |
+| [fangjiejiee/xiaomi-pad-6pro-2-macos](https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos) | 本项目直接基于其 `v0.4.10`（BSD-2-Clause-Patent）分支开发，复用其完整的原生驱动、TurnipMetal 移植、安装程序与 OTA 热更新架构 |
 | [UniXNU/UniXNU](https://github.com/UniXNU/UniXNU) | 让 macOS 在这类平板上启动的公共核心：内核补丁、系统配置和构建系统 |
 | [UniXNU/UniXNU-sheng](https://github.com/UniXNU/UniXNU-sheng) | 小米平板 6S Pro 的移植，音频、电池、Wi-Fi 接口、外接显示器等许多部分以它为底 |
 | [Dimerry/UniXNU-liuqin](https://github.com/Dimerry/UniXNU-liuqin) | 小米平板 6 Pro 的移植，本仓库从它开始 |

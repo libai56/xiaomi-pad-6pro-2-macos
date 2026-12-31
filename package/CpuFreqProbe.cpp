@@ -45,6 +45,7 @@
 #include <kern/thread.h>
 #include <mach/mach_time.h>
 #include "HeatLimit.h"
+#include "ShengPowerPolicy.h"
 
 extern "C" volatile int32_t native_backlight_stats[8] __attribute__((weak_import));
 
@@ -292,6 +293,10 @@ void governorThread(void *, wait_result_t) {
         absolutetime_to_nanoseconds(dt, &ns);
         winNs += ns;
         liuqin_memory_speed(busyAll, boost, screenOff, ns);
+        const uint32_t powerMode = sheng_power_read_mode();
+        const bool highPerf = !screenOff && powerMode == SHENG_PM_HIGH_POWER;
+        const bool benchMode = !screenOff && powerMode >= SHENG_PM_BENCH;
+        const unsigned downNeed = highPerf ? 8u : 4u;
         native_cpufreq_rec rec = {};
         rec.abs = t;
         rec.flags = (boost ? 1 : 0) | (framing ? 2 : 0);
@@ -310,7 +315,8 @@ void governorThread(void *, wait_result_t) {
                 ready[d] = true;
             }
             unsigned want = l.count - 1;
-            if (busy[d] < 900) {
+            const uint64_t hiThresh = highPerf ? 650u : 900u;
+            if (!benchMode && busy[d] < hiThresh) {
                 const uint64_t need = l.khz[cur[d]] * busy[d] * 125 / 100000;
                 want = 0;
                 while (want + 1 < l.count && l.khz[want] < need) ++want;
@@ -332,24 +338,28 @@ void governorThread(void *, wait_result_t) {
             }
             if (framing)
                 while (want + 1 < l.count && (uint64_t)l.khz[want] * 100 < (uint64_t)l.khz[l.count - 1] * gFramePct) ++want;
+            if (highPerf) {
+                const uint64_t floorPct = d > 0 ? 70u : 50u;
+                while (want + 1 < l.count && (uint64_t)l.khz[want] * 100 < (uint64_t)l.khz[l.count - 1] * floorPct) ++want;
+            }
             if (d > 0) {
                 quiet[d] = busy[d] < 100 ? quiet[d] + 1 : 0;
                 if (screenOff) {
                     const unsigned cap = l.count > 3 ? l.count / 3 : 0;
                     if (want > cap) want = cap;
-                } else if (boost) want = l.count - 1;
+                } else if (boost || benchMode) want = l.count - 1;
                 else if (quiet[d] < 12)
                     while (want + 1 < l.count && l.khz[want] * 2 < l.khz[l.count - 1]) ++want;
             }
             if (&native_heat_limit_pm) {
                 const unsigned top = heat_limit_top(l.khz, 0, l.count - 1, native_heat_limit_pm[d]);
                 if (want > top) want = top;
-                if (cur[d] > top) down[d] = 4;   // at once
+                if (cur[d] > top) down[d] = downNeed;   // at once
             }
             if (want > cur[d]) {
                 cur[d] = want; down[d] = 0; setLevel(d, want); ++changes[d];
             } else if (want < cur[d]) {
-                if (++down[d] >= 4) {cur[d] = want; down[d] = 0; setLevel(d, want); ++changes[d];}
+                if (++down[d] >= downNeed) {cur[d] = want; down[d] = 0; setLevel(d, want); ++changes[d];}
             } else {
                 down[d] = 0;
             }

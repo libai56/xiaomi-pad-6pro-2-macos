@@ -13,13 +13,20 @@ enum {
     HEAT_PERIOD_MS = 250,
     HEAT_CPU_MC = 85000,
     HEAT_GPU_MC = 85000,     /* in start 19 it was 80: the processor beside it kept the GPU at its lowest limit */
+    HEAT_CPU_HIGH_MC = 92000,  /* Performance mode (kern.unixnu_power_mode=2) CPU thermal ceiling */
+    HEAT_GPU_HIGH_MC = 90000,  /* Performance mode GPU thermal ceiling */
+    HEAT_CPU_BENCH_MC = 95000, /* Bench mode (kern.unixnu_power_mode=3) CPU ceiling; matches Linux SM8475 passive trip */
+    HEAT_GPU_BENCH_MC = 92000, /* Bench mode GPU thermal ceiling */
     HEAT_FAR_MC = 5000,      /* so much above it the limit falls three steps at a time */
     HEAT_REST_MC = 3000,     /* so much below it the limit may rise again */
     HEAT_ALARM_MC = 105000,  /* the lowest frequency at once; Linux switches the chip off at 110 */
     HEAT_FULL = 1000,        /* per mille of the highest frequency */
     HEAT_LEAST = 400,        /* below that a clock saves little and everything waits */
     HEAT_STEP = 50,
+    HEAT_HIGH_UP_STEP = 100, /* faster clock recovery once cool in Performance mode */
+    HEAT_BENCH_UP_STEP = 150,/* fastest clock recovery once cool in Bench mode */
     HEAT_REST_LOOKS = 4,     /* looks in a row below, before one step up */
+    HEAT_TURBO_REST_LOOKS = 2, /* 0.5 s below hold - rest before stepping up in Performance/Bench mode */
 };
 
 struct heat_limit { uint32_t pm, cool; };
@@ -62,6 +69,38 @@ static inline int32_t heat_limit_by(unsigned i, const int32_t mc[4])
 static inline uint32_t heat_limit_saver(unsigned part)
 {
     return part == 0 ? HEAT_FULL : part == 1 ? 650 : part == 2 ? 600 : 450;
+}
+
+/* Target thermal hold temperature (millidegrees) for part I (0..2 CPU clusters, 3 GPU) under kern.unixnu_power_mode. */
+static inline int32_t heat_limit_hold_mc(unsigned part, uint32_t mode)
+{
+    if (mode >= 3u) return part < 3u ? HEAT_CPU_BENCH_MC : HEAT_GPU_BENCH_MC;
+    if (mode == 2u) return part < 3u ? HEAT_CPU_HIGH_MC : HEAT_GPU_HIGH_MC;
+    return part < 3u ? HEAT_CPU_MC : HEAT_GPU_MC;
+}
+
+/* Mode-aware thermal state machine. Modes 0/1 match heat_limit_next() verbatim; modes 2/3 lift the hold ceiling and recover
+ * faster once cool, while strictly preserving the 105 C HEAT_ALARM_MC emergency cutoff. */
+static inline void heat_limit_next_mode(struct heat_limit *s, unsigned part, uint32_t mode, int32_t mc)
+{
+    const int32_t hold_mc = heat_limit_hold_mc(part, mode);
+    if (mode < 2u) {
+        heat_limit_next(s, hold_mc, mc);
+        return;
+    }
+    const uint32_t up_step = mode >= 3u ? HEAT_BENCH_UP_STEP : HEAT_HIGH_UP_STEP;
+    if (mc != INT32_MIN && mc < hold_mc - HEAT_REST_MC) {
+        if (s->pm == HEAT_FULL || ++s->cool < HEAT_TURBO_REST_LOOKS) return;
+        s->pm += up_step;
+        if (s->pm < HEAT_LEAST) s->pm = HEAT_LEAST;
+        if (s->pm > HEAT_FULL) s->pm = HEAT_FULL;
+    } else if (mc >= HEAT_ALARM_MC) {
+        s->pm = 0;
+    } else if (mc >= hold_mc && s->pm > HEAT_LEAST) {
+        const uint32_t step = mc >= hold_mc + HEAT_FAR_MC ? 3 * HEAT_STEP : HEAT_STEP;
+        s->pm = s->pm > HEAT_LEAST + step ? s->pm - step : (uint32_t)HEAT_LEAST;
+    }
+    s->cool = 0;
 }
 
 #endif /* LIUQIN_HEAT_LIMIT_H */

@@ -1,0 +1,162 @@
+name: Build custom liuqin macOS installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Installer version (X.Y.Z)
+        type: string
+        default: "0.4.11"
+      changes:
+        description: Short changelog shown in the tablet updater
+        type: string
+        default: "0.4.10 + Turbo 4档性能模式 + PR#34睡眠唤醒修复 + 120Hz硬件DFPS支持"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: liuqin-custom-installer-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+  UNIXNU_IPSW_JOBS: 16
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-installer:
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+
+      - name: Select Xcode 26 and maximize free disk space
+        run: |
+          df -h
+          XCODE_DEV=""
+          if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
+            XCODE_DEV="/Applications/Xcode_26.6.app/Contents/Developer"
+          else
+            LATEST_26=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$LATEST_26" ] && [ -d "$LATEST_26/Contents/Developer" ]; then
+              XCODE_DEV="$LATEST_26/Contents/Developer"
+            elif [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+              XCODE_DEV="/Applications/Xcode.app/Contents/Developer"
+            fi
+          fi
+          [ -n "$XCODE_DEV" ] || { echo "No usable Xcode installation found" >&2; exit 1; }
+          [ -d "$XCODE_DEV/Platforms/iPhoneOS.platform" ] || { echo "Selected Xcode missing iPhoneOS platform: $XCODE_DEV" >&2; exit 1; }
+          SELECTED_APP=$(dirname "$(dirname "$XCODE_DEV")")
+          echo "Selected Xcode: $SELECTED_APP"
+          echo "DEVELOPER_DIR=$XCODE_DEV" >> "$GITHUB_ENV"
+          for app in /Applications/Xcode*.app; do
+            [ -d "$app" ] || continue
+            [ "$app" = "$SELECTED_APP" ] && continue
+            echo "Removing unused Xcode: $app"
+            sudo rm -rf "$app" || true
+          done
+          sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes/* 2>/dev/null || true
+          rm -rf "$HOME/Library/Developer/Xcode/iOS DeviceSupport"/* 2>/dev/null || true
+          df -h
+
+      - name: Verify non-interactive sudo
+        run: sudo -n true
+
+      - name: Run host unit checks
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          python3 scripts/check-liuqin-dfps.py
+          python3 scripts/check-heat-limit.py
+          python3 scripts/check-memory-speed.py
+          python3 scripts/check-status.py
+
+      - name: Prepare build tools (build-mac.sh tools)
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          chmod +x scripts/build-mac.sh scripts/package.sh
+          bash scripts/build-mac.sh tools
+          df -h
+
+      - name: Fetch UniXNU and uefi-sheng sources (build-mac.sh sources)
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          bash scripts/build-mac.sh sources
+          df -h
+
+      - name: Fetch and decrypt macOS 27.3 IPSW images (build-mac.sh images)
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          bash scripts/build-mac.sh images
+          df -h
+
+      - name: Build TurnipMetal driver (build-mac.sh driver)
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          bash scripts/build-mac.sh driver
+          df -h
+
+      - name: Build userdata system image (build-mac.sh system)
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          bash scripts/build-mac.sh system
+          rm -f "${{ github.workspace }}/first-start/userdata-root.simg"
+          df -h
+
+      - name: Build redistributable installer pack (build-mac.sh pack)
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          bash scripts/build-mac.sh pack "${{ inputs.version }}"
+          df -h
+
+      - name: Assemble custom installer.img and installer.json (no Apple files)
+        working-directory: ${{ github.workspace }}/source
+        env:
+          OFFICIAL_URL: https://github.com/fangjiejiee/xiaomi-pad-6pro-2-macos/releases/download/0.4.10/installer.img
+          OFFICIAL_SHA: 31a96728ad606162439d94d598358a98b186960de4d3e9de78751e42ac9f3deb
+        run: |
+          export PATH="${{ github.workspace }}/tools/env/bin:$PATH"
+          curl -fsSL --retry 3 "$OFFICIAL_URL" -o "${{ github.workspace }}/official-0.4.10.img"
+          echo "$OFFICIAL_SHA  ${{ github.workspace }}/official-0.4.10.img" | shasum -a 256 -c -
+          mkdir -p "${{ github.workspace }}/out"
+          python3 scripts/build-installer.py \
+            --pack "${{ github.workspace }}/pack/${{ inputs.version }}" \
+            --linux-of "${{ github.workspace }}/official-0.4.10.img" \
+            --changes "${{ inputs.changes }}" \
+            "${{ github.workspace }}/out/installer.img"
+          ls -lh "${{ github.workspace }}/out/"
+          shasum -a 256 "${{ github.workspace }}/out/installer.img" "${{ github.workspace }}/out/installer.json"
+          cat "${{ github.workspace }}/out/installer.json"
+
+      - name: Upload custom installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: liuqin-custom-${{ inputs.version }}-installer
+          path: ${{ github.workspace }}/out/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Print failure logs inline
+        if: failure()
+        run: |
+          if [ -f "${{ github.workspace }}/status-app.log" ]; then
+            echo "=== status-app.log (tail) ==="
+            tail -n 60 "${{ github.workspace }}/status-app.log"
+          fi
+          if [ -d "${{ github.workspace }}/UniXNU/out/liuqin" ]; then
+            for f in $(find "${{ github.workspace }}/UniXNU/out/liuqin" -name '*.log' -type f | sort); do
+              if grep -qE "Undefined symbols|error:|failed|regression" "$f" 2>/dev/null; then
+                echo "=== $f (tail) ==="
+                tail -n 40 "$f"
+              fi
+            done
+          fi

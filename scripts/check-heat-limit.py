@@ -98,6 +98,24 @@ int main(void) {
     check(heat_limit_by(0, mc) == 70000 && heat_limit_by(3, mc) == 60000, "their own");
     check(heat_limit_by(1, mc) == 89000 && heat_limit_by(2, mc) == 89000, "the neighbour's");
     check(heat_limit_by(1, other) == 88000 && heat_limit_by(2, other) == 88000, "the one that has a reading");
+
+    // Turbo modes (2=High Performance, 3=Bench): higher hold ceilings, faster cool recovery, strict 105 C hard alarm.
+    check(heat_limit_hold_mc(2, 0) == HEAT_CPU_MC && heat_limit_hold_mc(3, 0) == HEAT_GPU_MC, "balanced holds");
+    check(heat_limit_hold_mc(2, 2) == HEAT_CPU_HIGH_MC && heat_limit_hold_mc(3, 2) == HEAT_GPU_HIGH_MC, "high holds");
+    check(heat_limit_hold_mc(2, 3) == HEAT_CPU_BENCH_MC && heat_limit_hold_mc(3, 3) == HEAT_GPU_BENCH_MC, "bench holds");
+    s = (struct heat_limit){HEAT_FULL, 0};
+    heat_limit_next_mode(&s, 2, 2, 91999); check(s.pm == HEAT_FULL, "high holds below 92 C");
+    heat_limit_next_mode(&s, 2, 2, 92000); check(s.pm == 950, "high steps down at 92 C");
+    heat_limit_next_mode(&s, 2, 2, 88999); check(s.pm == 950, "high waits 2 cool ticks");
+    heat_limit_next_mode(&s, 2, 2, 88999); check(s.pm == HEAT_FULL, "high recovers faster once cool");
+    s = (struct heat_limit){HEAT_FULL, 0};
+    heat_limit_next_mode(&s, 2, 3, 94999); check(s.pm == HEAT_FULL, "bench holds below 95 C");
+    heat_limit_next_mode(&s, 2, 3, 95000); check(s.pm == 950, "bench steps down at 95 C");
+    heat_limit_next_mode(&s, 2, 3, 105000); check(s.pm == 0, "bench still triggers 105 C hard alarm");
+    heat_limit_next_mode(&s, 2, 3, 91999); heat_limit_next_mode(&s, 2, 3, 91999);
+    check(s.pm == HEAT_LEAST, "bench recovers to least after alarm cools");
+    heat_limit_next_mode(&s, 2, 3, 91999); heat_limit_next_mode(&s, 2, 3, 91999);
+    check(s.pm == HEAT_LEAST + HEAT_BENCH_UP_STEP, "bench climbs by 150 per mille");
     printf("PASS heat limit: %u checks\n", checks);
     return 0;
 }

@@ -71,7 +71,11 @@ int main(void) {
     unsigned held = 0; while (memory_fast(&w, 100, 0, 0, 16)) ++held;
     assert(held >= 61 && held <= 63);
     assert(memory_fast(&w, 0, 1, 0, 16) && !memory_fast(&w, 8000, 1, 1, 64) && !memory_fast(&w, 0, 0, 0, 16));
-    puts("memory speed: damaged tables and the hold of a second are right");
+    /* Performance (2) and Bench (3) hold fast LPDDR5 even on single-core load (busy=1000 < 2000), but still drop when screen is off. */
+    assert(!memory_fast_for_mode(&w, 1000, 0, 0, 16, 0));
+    assert(memory_fast_for_mode(&w, 1000, 0, 0, 16, 2) && memory_fast_for_mode(&w, 0, 0, 0, 16, 3));
+    assert(!memory_fast_for_mode(&w, 8000, 1, 1, 64, 3));
+    puts("memory speed: damaged tables, mode overrides, and the hold of a second are right");
 }
 """
 
