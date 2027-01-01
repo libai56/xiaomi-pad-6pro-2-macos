@@ -6,6 +6,8 @@
 #include <kern/thread.h>
 #include <mach/vm_param.h>
 
+extern "C" volatile uint32_t native_liuqin_gpu_submits = 0;
+
 namespace {
 enum : uint32_t {LooksPerSecond=1000/LiuqinGpuWatchdog::LookMs,DescribeLooks=60*LooksPerSecond};
 enum : uint32_t {HangReported=1,HangRing=2};           /* the GPU says it stands still; the ring takes nothing any more */
@@ -101,7 +103,7 @@ IOReturn LiuqinGpuStart(const LiuqinGpuBoard &board,IOService *accelerator,bool 
     config.services.acquire=[](void *) -> IOReturn {return kIOReturnSuccess;};
     config.services.release=[](void *) {};
     config.services.awake=[](void *) {return true;};
-    config.services.placed=[](void *) {};
+    config.services.placed=[](void *) {__atomic_fetch_add(&native_liuqin_gpu_submits,1u,__ATOMIC_RELAXED);};
     config.services.polled=[](void *) {return false;};
     config.services.ring_failed=[](void *self) {hung(static_cast<LiuqinGpu *>(self),HangRing);};
     config.services.log=log;

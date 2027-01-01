@@ -91,6 +91,8 @@ private:
     IOReturn insert(GpuRange *,size_t at);
     IOReturn grow(size_t pages);
     IOReturn addChunk(size_t bytes);
+    IOReturn put(uint64_t iova,uint64_t bytes,const ArmSmmu4KPagedRuns &,const ArmSmmu4KPagedAttrs &,uint64_t *done);
+    void unmapRange(uint64_t iova,uint64_t bytes,const ArmSmmu4KPagedAttrs *expect);
     IOReturn mapRuns(GpuRange *,const ArmSmmu4KPagedRuns &,GpuAccess);
     void invalidate(const GpuRange *);
     bool flush(const GpuRange *);

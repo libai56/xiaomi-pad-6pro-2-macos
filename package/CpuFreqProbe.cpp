@@ -73,6 +73,7 @@ struct native_cpufreq_rec {uint64_t abs; uint16_t vote_mhz[3], state_mhz[3], bus
 struct native_cpufreq_rec *native_cpufreq_ring;
 volatile uint32_t native_cpufreq_count;
 extern volatile uint32_t native_adreno_method_stats[20][4] __attribute__((weak_import));
+extern volatile uint32_t native_liuqin_gpu_submits __attribute__((weak_import));   // LiuqinGpuStart.cpp
 extern volatile uint32_t native_hid_input_events[8] __attribute__((weak_import));
 extern volatile uint32_t native_keyboard_input_count __attribute__((weak_import));   // LiuqinKeyboard.cpp
 extern volatile uint32_t native_heat_limit_pm[4] __attribute__((weak_import));   // ThermalProbe.cpp
@@ -149,7 +150,7 @@ bool mapWindow(Window &w, uint64_t base) {
 void voteDomain(unsigned d) {
     Window &w = gDomain[d];
     uint32_t khz = 0;
-    int level = pickLevel(w.va, true, &khz, nullptr);
+    int level = pickLevel(w.va, kDomainCpus[d] > 1, &khz, nullptr);
     if (level < 0) return;
     w.preKHz = (rd32(w.va, kRegDomainState) & 0xff) * kXoKHz;
     wr32(w.va, kRegPerfState, (uint32_t)level);
@@ -209,7 +210,7 @@ void buildLevels(unsigned d) {
         const uint32_t row = rd32(gDomain[d].va, kRegFreqLut + i * 4), khz = lutKHz(row);
         if (i > 0 && khz == prev) break;
         prev = khz;
-        if (((row >> 16) & 7) == 1 || (gCapKHz && khz > gCapKHz)) continue;
+        if ((kDomainCpus[d] > 1 && ((row >> 16) & 7) == 1) || (gCapKHz && khz > gCapKHz)) continue;
         unsigned at = l.count;
         while (at > 0 && l.khz[at - 1] > khz) {l.khz[at] = l.khz[at - 1]; l.index[at] = l.index[at - 1]; --at;}
         l.khz[at] = khz; l.index[at] = (uint8_t)i; ++l.count;
@@ -235,6 +236,11 @@ void setLevel(unsigned d, unsigned at) {
 uint32_t userInputs() {
     return (&native_hid_input_events ? native_hid_input_events[6] : 0) + (&native_keyboard_input_count ? native_keyboard_input_count : 0);
 }
+// Submits from both the legacy Adreno backend and TurnipMetal (LiuqinGpu).
+uint32_t gpuSubmits() {
+    return (&native_adreno_method_stats ? native_adreno_method_stats[5][0] : 0) +
+           (&native_liuqin_gpu_submits ? __atomic_load_n(&native_liuqin_gpu_submits, __ATOMIC_RELAXED) : 0);
+}
 
 void governorThread(void *, wait_result_t) {
     uint64_t lastIdle[kCpus] = {}, lastT = mach_absolute_time();
@@ -246,7 +252,7 @@ void governorThread(void *, wait_result_t) {
     uint32_t touches = userInputs();
     uint64_t frameAbs = 0, frameEnd = 0;
     nanoseconds_to_absolutetime((uint64_t)gFrameMs * 1000000, &frameAbs);
-    uint32_t submits = &native_adreno_method_stats ? native_adreno_method_stats[5][0] : 0, recent = 0;
+    uint32_t submits = gpuSubmits(), recent = 0;
     uint64_t winNs = 0, khzNs[3] = {}, busyNs[3] = {};
     uint32_t changes[3] = {};
     uint32_t full[3] = {}, late[3] = {};
@@ -271,8 +277,8 @@ void governorThread(void *, wait_result_t) {
             if (t >= boostEnd) native_cpufreq_boosts = native_cpufreq_boosts + 1;
             boostEnd = t + boostAbs;
         }
-        if (!screenOff && frameAbs && &native_adreno_method_stats) {
-            const uint32_t now = native_adreno_method_stats[5][0];
+        if (!screenOff && frameAbs && (&native_adreno_method_stats || &native_liuqin_gpu_submits)) {
+            const uint32_t now = gpuSubmits();
             recent = ((recent << 1) | (now != submits)) & 15;
             submits = now;
             if (__builtin_popcount(recent) >= 2) {
@@ -319,7 +325,7 @@ void governorThread(void *, wait_result_t) {
                 ready[d] = true;
             }
             unsigned want = l.count - 1;
-            const uint64_t hiThresh = highPerf ? 650u : 900u;
+            const uint64_t hiThresh = highPerf ? 500u : 900u;
             if (!benchMode && busy[d] < hiThresh) {
                 const uint64_t need = l.khz[cur[d]] * busy[d] * 125 / 100000;
                 want = 0;
@@ -345,6 +351,7 @@ void governorThread(void *, wait_result_t) {
             if (highPerf) {
                 const uint64_t floorPct = d > 0 ? 70u : 50u;
                 while (want + 1 < l.count && (uint64_t)l.khz[want] * 100 < (uint64_t)l.khz[l.count - 1] * floorPct) ++want;
+                if (framing && d == 2) want = l.count - 1;
             }
             if (d > 0) {
                 quiet[d] = busy[d] < 100 ? quiet[d] + 1 : 0;

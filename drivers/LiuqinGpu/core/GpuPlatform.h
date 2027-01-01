@@ -14,11 +14,12 @@ enum : uint32_t {GpuPacketNop=0x10,GpuPacketThreadControl=0x17,GpuPacketRegToMem
 #include <stdio.h>
 inline bool gHostMemoryShort = false;
 static inline bool GpuMemoryShort(void) {return gHostMemoryShort;}
+/* As with XNU's (lck_mtx_lock_fastpath in osfmk/kern/lock_mtx.c), an owner that takes it again is behind those who wait for it. */
 class GpuMutex {
-    std::mutex m_;
+    std::mutex next_,m_;
 public:
     bool init() {return true;}
-    void lock() {m_.lock();}
+    void lock() {const std::lock_guard<std::mutex> turn(next_);m_.lock();}
     void unlock() {m_.unlock();}
 };
 using GpuSpin=GpuMutex;
