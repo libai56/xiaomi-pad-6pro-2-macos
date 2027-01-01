@@ -369,7 +369,7 @@ static void surfaceOrder()
     /* The display waits for its surface's writes and nobody else's. */
     GpuRun run{};
     CHECK(rig.device.waitSurface(Rig::surfaces()[2].get(),now()+1000000,&run)==kIOReturnTimeout);
-    int unknown;
+    int unknown=0;
     CHECK(!rig.device.waitSurface(&unknown,now(),&run) && !run.done);
     while(rig.onRing())CHECK(rig.step());              /* the writer and its reader come once the ring has room */
     const uint64_t before=now();
@@ -588,8 +588,9 @@ static void limits()
     const auto one=wide.import(1),two=wide.import(2);
     const auto q=wide.queue();
     rig.settle();
-    CHECK(first.wired==1 && !second.wired);
+    CHECK(!first.wired && second.wired==1);            /* no job names the first */
     wide.submit(q.handle,{{wide.ib(1)},{{one.handle,GpuSurfaceRead,0}}});
+    rig.run();
     wide.submit(q.handle,{{wide.ib(2)},{{one.handle,GpuSurfaceRead,0},{two.handle,GpuSurfaceRead,0}}});
     rig.run();
     CHECK(rig.ran==Tags{1} && wide.slot(q.fault_slot)==2 && wide.slot(q.value_slot)==2);
