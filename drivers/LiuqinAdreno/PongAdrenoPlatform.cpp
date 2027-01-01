@@ -679,7 +679,7 @@ static void gpu_dcvs_loop(void *, wait_result_t)
 
     // After user input the level stays at LQ_GPU_INPUT_MHZ or above for this long, so that a scroll or an app launch does not start
     // from the floor. Not at the top: typing or moving the pointer would hold 900 MHz the whole time.
-    unsigned boost_ms = high_hz ? 1000u : 800u;
+    unsigned boost_ms = high_hz ? 1500u : 800u;
     PE_parse_boot_argn("gpu-dcvs-boost-ms", &boost_ms, sizeof(boost_ms));
     uint64_t boost_abs = 0, wake_abs = 0;
     nanoseconds_to_absolutetime(uint64_t(boost_ms) * 1000000ull, &boost_abs);

@@ -6,11 +6,11 @@ on:
       version:
         description: Installer version (X.Y.Z)
         type: string
-        default: "0.4.12"
+        default: "0.4.13"
       changes:
         description: Short changelog shown in the tablet updater
         type: string
-        default: "0.4.12: DPU INTF1硬件120Hz VBlank锁相 + CPU/GPU 8ms疾速调频 + Turbo/PR#34"
+        default: "0.4.13: 修复INTF1 VBlank门控实现真120Hz硬件锁相 + 无撕裂帧行双读 + disp_diag遥测"
 
 permissions:
   contents: read

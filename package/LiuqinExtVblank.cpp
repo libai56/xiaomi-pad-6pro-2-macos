@@ -172,7 +172,7 @@ void watchInt(void *, wait_result_t) {
             IOLockSleepDeadline(gIntLock, &gIntSleep, mach_absolute_time() + idleWait, THREAD_UNINT);
             continue;
         }
-        if (!(gIntf1[kIntTimingEnable / 4] & 1u) || !(gIntf1[kIntCountEnable / 4] & 1u)) {
+        if (!(gIntf1[kIntTimingEnable / 4] & 1u)) {
             known = false;
             uint64_t offWait = 0;
             nanoseconds_to_absolutetime(8000000ull, &offWait);
@@ -183,7 +183,13 @@ void watchInt(void *, wait_result_t) {
             const uint32_t vt = lq_int_vtotal(gIntf1[kIntHsyncControl / 4], gIntf1[kIntVsyncPeriod / 4]);
             if (vt) lines = vt;
         }
-        const uint32_t frame = gIntf1[kFrameCount / 4], line = gIntf1[kLineCount / 4];
+        uint32_t frame = gIntf1[kFrameCount / 4];
+        uint32_t line = gIntf1[kLineCount / 4];
+        const uint32_t frame2 = gIntf1[kFrameCount / 4];
+        if (frame2 != frame) {
+            frame = frame2;
+            line = gIntf1[kLineCount / 4];
+        }
         const uint64_t now = mach_absolute_time();
         const uint32_t since = lq_ext_since_vsync_ns(line, lines, frameNs);
         if (known && frame != last) {
