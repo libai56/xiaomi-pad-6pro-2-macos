@@ -284,7 +284,7 @@ IOReturn GpuDevice::resolveLocked(GpuConnection *c,GpuJob *job,const GpuSubmit &
         const GpuHandleEntry *e=entryLocked(c,use.bo,1u<<GpuHandleEntry::Surface);
         if(!e || use.zero || !use.access || use.access&~unsigned(GpuSurfaceRead|GpuSurfaceWrite))return kIOReturnBadArgument;
         job->surface()[use.access&GpuSurfaceWrite?job->writes++:request.surfaces-++reads]=e->surface;
-        ++e->surface->jobs;
+        useLocked(e->surface);
     }
     const auto moments=[&](GpuMoment *out,unsigned count,unsigned kinds) {
         for(unsigned i=0;i<count;++i) {
@@ -364,9 +364,7 @@ void GpuDevice::mark(GpuJob *job)
 }
 void GpuDevice::letGoLocked(GpuJob *job)
 {
-    for(unsigned i=0;i<job->surfaces;++i)if(GpuSurface *s=job->surface()[i]) {
-        if(!--s->jobs)s->idle_since=ticks_;
-    }
+    for(unsigned i=0;i<job->surfaces;++i)if(GpuSurface *s=job->surface()[i])leaveLocked(s);
     for(unsigned i=0;i<unsigned(job->waits)+job->signals;++i)if(GpuTimeline *t=job->wait()[i].timeline)t->release();
     if(job->queue)job->queue->release();
 }

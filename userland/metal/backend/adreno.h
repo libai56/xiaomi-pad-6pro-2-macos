@@ -4,6 +4,7 @@
 #pragma once
 #include <IOKit/IOKitLib.h>
 #include <mach/mach_time.h>
+#include <chrono>
 #include <span>
 #include "../shader_abi.h"
 #include "coded_rows.h"
@@ -36,7 +37,7 @@ struct Block;                                          // memory that small allo
 
 struct Allocation {
     VkDeviceMemory memory;
-    VkDeviceSize offset, bytes;
+    VkDeviceSize offset, bytes;                        // whole pages, of one with its own memory
     uint64_t address;
     void *contents;                                    // null for Private, Memoryless and surfaces
     Block *block;                                      // null for an allocation with its own memory
@@ -44,6 +45,10 @@ struct Allocation {
 
 // Zeroed. Small requests share memory; large ones have their own. free may be called while the GPU still uses the memory.
 bool allocate(Device *, VkDeviceSize bytes, VkDeviceSize alignment, Storage, Allocation *);
+// Instead of free, for the next allocate that wants about as much. True if trim has to be called for it. Not for imports nor Memoryless.
+bool keep(Device *, const Allocation &);
+// Frees what has been kept for so long. True if there is more.
+bool trim(Device *, std::chrono::nanoseconds age);
 // KERN_SUCCESS, or why the kernel refused.
 kern_return_t importSurface(Device *, uint32_t surfaceID, Allocation *);
 kern_return_t importFrame(Device *, uint64_t sequence, Allocation *);   // of screen.cc, as is the next

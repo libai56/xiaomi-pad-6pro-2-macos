@@ -163,6 +163,7 @@ static void purgeRace()
 
 static void surfaces()
 {
+    struct ShortGuard { bool prev = gHostMemoryShort; ShortGuard() { gHostMemoryShort = true; } ~ShortGuard() { gHostMemoryShort = prev; } } shortGuard;
     Rig rig;
     Client a(rig,"a"),b(rig,"b"),stranger(rig,"stranger");
     IOSurface *s=Rig::surface(7,3*Page,{&a.task,&b.task},Page+0x100);
@@ -269,6 +270,7 @@ static void presenting()
 
 static void surfacePages()
 {
+    struct ShortGuard { bool prev = gHostMemoryShort; ShortGuard() { gHostMemoryShort = true; } ~ShortGuard() { gHostMemoryShort = prev; } } shortGuard;
     Rig rig;
     Client a(rig,"a"),b(rig,"b");
     Pages &pages=*Rig::surface(7,3*Page,{&a.task})->memory->pages;
@@ -562,6 +564,7 @@ static void governor()
 
 static void limits()
 {
+    struct ShortGuard { bool prev = gHostMemoryShort; ShortGuard() { gHostMemoryShort = true; } ~ShortGuard() { gHostMemoryShort = prev; } } shortGuard;
     Rig rig(UINT64_C(4)<<20,UINT64_C(1)<<20);
     Client app(rig,"app"),server(rig,"server",true);
     /* Addresses run short: the render server still gets some. */

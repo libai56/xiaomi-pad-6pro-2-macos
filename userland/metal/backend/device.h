@@ -53,6 +53,15 @@ struct Pool {
     std::deque<Range> freed;                           // and maybe still in use by the GPU
 };
 
+// Memory of its own that keep was given, in that order. The GPU may still use it.
+struct Kept {
+    std::mutex mutex;
+    struct Piece { tu_device_memory *memory; uint64_t job; std::chrono::steady_clock::time_point since; };
+    std::deque<Piece> pieces;
+    VkDeviceSize bytes = 0;
+    tu_device_memory *take(std::deque<Piece>::iterator);
+};
+
 struct SamplerHash { size_t operator()(const shader::SamplerState &) const; };
 
 struct Heap {
@@ -73,6 +82,7 @@ struct State : Device {
 
     Heap heap;
     Pool writeCombined, cached;
+    Kept kept;
     std::mutex commandsMutex;
     VkCommandPool commands;
     std::mutex submitting;

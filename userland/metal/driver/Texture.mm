@@ -184,16 +184,18 @@ TextureShape shapeOf(MTLTextureDescriptor *descriptor) {
         .drmFormatModifierPlaneCount = 1,
         .pPlaneLayouts = layout,
     };
+    // An image for views of any format keeps its channels in another order than the display reads.
+    const bool anyView = (_shape.usage & MTLTextureUsagePixelFormatView) && !_compressed;
+    std::vector<VkFormat> views = anyView ? format::views(_format) : std::vector{_format};
     const MTLPixelFormat twin = format::twin(_shape.pixelFormat);
-    const VkFormat twins[] = {_format, twin == _shape.pixelFormat ? _format : format::info(twin).format};
+    if (!anyView && twin != _shape.pixelFormat) views.push_back(format::info(twin).format);
+    const bool isMutable = anyView || views.size() > 1;
     const VkImageFormatListCreateInfo list = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO,
         .pNext = layout ? &placed : nullptr,
-        .viewFormatCount = 2,
-        .pViewFormats = twins,
+        .viewFormatCount = uint32_t(views.size()),
+        .pViewFormats = views.data(),
     };
-    // An image for views of any format keeps its channels in another order than the display reads.
-    const bool anyView = (_shape.usage & MTLTextureUsagePixelFormatView) && !_compressed, twinView = twins[0] != twins[1];
     const bool is3D = _shape.type == MTLTextureType3D;
     const bool is1D = _shape.type == MTLTextureType1D || _shape.type == MTLTextureType1DArray;
     VkImageUsageFlags usage = self.imageUsage;
@@ -204,8 +206,8 @@ TextureShape shapeOf(MTLTextureDescriptor *descriptor) {
     if (_hostTransfer) usage |= VK_IMAGE_USAGE_HOST_TRANSFER_BIT;
     const VkImageCreateInfo info = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-        .pNext = !anyView && twinView ? static_cast<const void *>(&list) : list.pNext,
-        .flags = (anyView || twinView ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0u) |
+        .pNext = isMutable ? static_cast<const void *>(&list) : list.pNext,
+        .flags = (isMutable ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0u) |
                  (_shape.isCube() ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0u) |
                  (is3D && (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) ? VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT : 0u),
         .imageType = is3D ? VK_IMAGE_TYPE_3D : is1D ? VK_IMAGE_TYPE_1D : VK_IMAGE_TYPE_2D,

@@ -6,11 +6,11 @@ on:
       version:
         description: Installer version (X.Y.Z)
         type: string
-        default: "0.4.13"
+        default: "0.4.14"
       changes:
         description: Short changelog shown in the tablet updater
         type: string
-        default: "0.4.13: 修复INTF1 VBlank门控实现真120Hz硬件锁相 + 无撕裂帧行双读 + disp_diag遥测"
+        default: "0.4.14: 移植TurnipMetal 1.2.0渲染优化(临时贴图8x加速/大表面保活3x/阴影合批/增量驻留集) + 构建缓存提速"
 
 permissions:
   contents: read
@@ -91,6 +91,13 @@ jobs:
           assert len(merged) <= 995, f'Kernel cmdline too long: {len(merged)} bytes'
           PY
 
+      - name: Restore build tools cache
+        id: cache-tools
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/tools
+          key: tools-macos26-${{ hashFiles('source/scripts/build-mac.sh') }}
+
       - name: Prepare build tools (build-mac.sh tools)
         working-directory: ${{ github.workspace }}/source
         run: |
@@ -98,11 +105,23 @@ jobs:
           bash scripts/build-mac.sh tools
           df -h
 
+      - name: Save build tools cache
+        if: steps.cache-tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/tools
+          key: ${{ steps.cache-tools.outputs.cache-primary-key }}
+
       - name: Fetch UniXNU and uefi-sheng sources (build-mac.sh sources)
         working-directory: ${{ github.workspace }}/source
         run: |
           bash scripts/build-mac.sh sources
           df -h
+
+      - name: Verify LiuqinGpu core under ASan/UBSan
+        working-directory: ${{ github.workspace }}/source
+        run: |
+          python3 scripts/check-gpu-core.py --unixnu "${{ github.workspace }}/UniXNU"
 
       - name: Fetch and decrypt macOS 27.3 IPSW images (build-mac.sh images)
         working-directory: ${{ github.workspace }}/source
@@ -117,12 +136,35 @@ jobs:
           path: ${{ github.workspace }}/turnip-metal/work/TurnipMetal.bundle
           key: turnip-macos26-${{ hashFiles('source/userland/metal/**', 'source/scripts/build-turnip-metal.py') }}
 
+      - name: Restore TurnipMetal deps cache (LLVM/Mesa)
+        id: cache-turnip-deps
+        if: steps.cache-turnip.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ github.workspace }}/turnip-metal/work/llvm
+            ${{ github.workspace }}/turnip-metal/work/llvm-tools
+            ${{ github.workspace }}/turnip-metal/work/llvm-build
+            ${{ github.workspace }}/turnip-metal/work/mesa-store
+          key: turnip-deps-macos26-${{ hashFiles('source/userland/metal/build/sources.json') }}
+
       - name: Build TurnipMetal driver (build-mac.sh driver)
         if: steps.cache-turnip.outputs.cache-hit != 'true'
         working-directory: ${{ github.workspace }}/source
         run: |
           bash scripts/build-mac.sh driver
           df -h
+
+      - name: Save TurnipMetal deps cache (LLVM/Mesa)
+        if: steps.cache-turnip.outputs.cache-hit != 'true' && steps.cache-turnip-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ github.workspace }}/turnip-metal/work/llvm
+            ${{ github.workspace }}/turnip-metal/work/llvm-tools
+            ${{ github.workspace }}/turnip-metal/work/llvm-build
+            ${{ github.workspace }}/turnip-metal/work/mesa-store
+          key: ${{ steps.cache-turnip-deps.outputs.cache-primary-key }}
 
       - name: Save TurnipMetal cache
         if: steps.cache-turnip.outputs.cache-hit != 'true'

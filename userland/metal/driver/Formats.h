@@ -4,6 +4,8 @@
 #import "MetalSPI.h"
 #include "../shader_abi.h"
 
+#include <vector>
+
 namespace format {
 
 // The formats Metal's public header does not name.
@@ -43,6 +45,9 @@ enum class YCbCrMatrix : uint8_t { BT601, BT709, BT2020, Codes };
 shader::TextureCodes decoding(const Coded &, YCbCrMatrix, bool fullRange);     // the last two are for video
 
 VkFormatFeatureFlags2 features(VkPhysicalDevice, VkFormat);
+
+// What the texels of an image of FORMAT can also be seen as: the colours of as many bytes. None for blocks, depth and stencil.
+std::vector<VkFormat> views(VkFormat);
 
 VkFormat vertex(MTLVertexFormat, bool toFloat);        // VK_FORMAT_UNDEFINED: this GPU cannot fetch it for such an attribute
 

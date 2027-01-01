@@ -12,6 +12,8 @@ enum : uint32_t {GpuPacketNop=0x10,GpuPacketThreadControl=0x17,GpuPacketRegToMem
 #ifdef ADRENO830_HOST_TEST
 #include <mutex>
 #include <stdio.h>
+inline bool gHostMemoryShort = false;
+static inline bool GpuMemoryShort(void) {return gHostMemoryShort;}
 class GpuMutex {
     std::mutex m_;
 public:
@@ -24,6 +26,14 @@ using GpuSpin=GpuMutex;
 #include <IOKit/IOLocks.h>
 #include <libkern/libkern.h>
 #include <machine/machine_routines.h>
+/* Whether the system is short of memory: at any level above kVMPressureNormal, 0, at which it asks programs, too, to give some back
+ * (osfmk/vm/vm_pageout.c, exported by Mach.exports; the SDK has no header for it). */
+extern "C" kern_return_t mach_vm_pressure_level_monitor(boolean_t wait_for_pressure,unsigned int *pressure_level);
+static inline bool GpuMemoryShort(void)
+{
+    unsigned int level=0;
+    return mach_vm_pressure_level_monitor(false,&level)==KERN_SUCCESS && level;
+}
 class GpuMutex {
     IOLock *lock_=nullptr;
 public:
