@@ -33,6 +33,7 @@ extern "C" {volatile uint32_t native_dpu_more[40];}
 // [0] action, [1] pre Hz*1000, [2] post Hz*1000, [3] pre vtotal, [4] dsi0 total, [5] dsi1 total,
 // [6] ctl0 intf_active, [7] post vtotal, [8] flush wait us (0xffffffff = timeout).
 extern "C" {volatile uint32_t liuqin_dfps_stats[12];}
+extern "C" void liuqin_int_vblank_start(void) __attribute__((weak_import));
 
 namespace {
 constexpr uint64_t kMdp = 0xae01000, kMdpBytes = 0x8f000;
@@ -294,6 +295,7 @@ void dpuThread(void *, wait_result_t) {
 }  // namespace
 
 extern "C" void sheng_dpu_probe(void) {
+    if (&liuqin_int_vblank_start) liuqin_int_vblank_start();
     unsigned enabled = 0, dfps = 0;
     PE_parse_boot_argn("dpu", &enabled, sizeof enabled);
     PE_parse_boot_argn("dfps", &dfps, sizeof dfps);

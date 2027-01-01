@@ -569,10 +569,10 @@ extern "C" __attribute__((weak, visibility("hidden"))) volatile uint32_t native_
 extern "C" __attribute__((weak, visibility("hidden"))) void sheng_display_standby_notify(bool) {}
 extern "C" __attribute__((weak, visibility("hidden"))) bool sheng_display_standby_wait_awake(void) {return true;}
 extern "C" __attribute__((weak, visibility("hidden"))) void sheng_gpu_note_display_wait(void) {}
-extern "C" __attribute__((weak, visibility("hidden"))) int sheng_dpu_vblank_register(void (*)(void *), void *) {return -1;}
+''' + ('' if MACOS else '''extern "C" __attribute__((weak, visibility("hidden"))) int sheng_dpu_vblank_register(void (*)(void *), void *) {return -1;}
 extern "C" __attribute__((weak, visibility("hidden"))) void sheng_dpu_vblank_arm(bool) {}
 extern "C" __attribute__((weak, visibility("hidden"))) uint64_t sheng_dpu_vblank_last_abs(void) {return 0;}
-extern "C" __attribute__((weak, visibility("hidden"))) bool native_dpu_ubwc_ready(void) {return false;}
+''') + '''extern "C" __attribute__((weak, visibility("hidden"))) bool native_dpu_ubwc_ready(void) {return false;}
 extern "C" __attribute__((weak, visibility("hidden"))) uint32_t native_dpu_ubwc_hbb(void) {return 0;}
 extern "C" __attribute__((weak, visibility("hidden"))) bool native_dpu_query_ubwc_surface(uint64_t, uint32_t *, uint32_t *, uint32_t *, uint32_t *) {return false;}
 extern "C" __attribute__((weak, visibility("hidden"))) volatile uint32_t native_ufs_dpu_smmu[24] = {};

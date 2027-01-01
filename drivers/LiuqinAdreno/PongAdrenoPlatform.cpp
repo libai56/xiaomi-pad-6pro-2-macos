@@ -672,9 +672,14 @@ static void gpu_dcvs_loop(void *, wait_result_t)
     if (floor < 1) floor = 1;
     if (floor > PongAdrenoPowerLevelCount) floor = PongAdrenoPowerLevelCount;
 
+    unsigned vsync_hz = 60;
+    PE_parse_boot_argn("vsync", &vsync_hz, sizeof(vsync_hz));
+    const bool high_hz = vsync_hz >= 90u;
+    const unsigned poll_ms = high_hz ? 8u : 16u;
+
     // After user input the level stays at LQ_GPU_INPUT_MHZ or above for this long, so that a scroll or an app launch does not start
     // from the floor. Not at the top: typing or moving the pointer would hold 900 MHz the whole time.
-    unsigned boost_ms = 800;
+    unsigned boost_ms = high_hz ? 1000u : 800u;
     PE_parse_boot_argn("gpu-dcvs-boost-ms", &boost_ms, sizeof(boost_ms));
     uint64_t boost_abs = 0, wake_abs = 0;
     nanoseconds_to_absolutetime(uint64_t(boost_ms) * 1000000ull, &boost_abs);
@@ -696,7 +701,7 @@ static void gpu_dcvs_loop(void *, wait_result_t)
     bool idle = false;
 
     for (;;) {
-        IOSleep(16);
+        IOSleep(poll_ms);
         const uint64_t busy = gmu_busy_ticks();
         const uint64_t t = mach_absolute_time();
         uint64_t ns = 0;
@@ -739,7 +744,7 @@ static void gpu_dcvs_loop(void *, wait_result_t)
             const unsigned active_floor = perf_floor > floor ? perf_floor : floor;
             bool rested = false;
             want = lq_gpu_level_next(&load, mhz, PongAdrenoPowerLevelCount, active_floor, cur, busy_ns, ns);
-            if (power_mode == SHENG_PM_HIGH_POWER && busy_ns * 2ull >= ns) want = PongAdrenoPowerLevelCount;
+            if (power_mode == SHENG_PM_HIGH_POWER && busy_ns * 5ull >= ns * 2ull) want = PongAdrenoPowerLevelCount;
             if (!active) {
                 uint64_t quiet = 0;
                 absolutetime_to_nanoseconds(t - idle_since, &quiet);
@@ -761,8 +766,11 @@ static void gpu_dcvs_loop(void *, wait_result_t)
                 touch_end = t + boost_abs;
             }
             uint64_t least = 0;
-            if (t < touch_end) least = LQ_GPU_INPUT_MHZ;
-            else if (t < wake_end) least = cur_mhz * 2u > 580u ? cur_mhz * 2u : 580u;
+            if (t < touch_end) least = (power_mode == SHENG_PM_HIGH_POWER) ? 815u : LQ_GPU_INPUT_MHZ;
+            else if (t < wake_end) {
+                const uint64_t wake_floor = high_hz ? 645u : 580u;
+                least = cur_mhz * 2u > wake_floor ? cur_mhz * 2u : wake_floor;
+            }
             const unsigned least_level = lq_gpu_level_for(mhz, PongAdrenoPowerLevelCount, least);
             if (want < least_level) want = least_level;
             if (want < active_floor) want = active_floor;

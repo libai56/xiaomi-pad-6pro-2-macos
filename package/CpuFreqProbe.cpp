@@ -252,13 +252,17 @@ void governorThread(void *, wait_result_t) {
     uint32_t full[3] = {}, late[3] = {};
     uint64_t fullVote[3] = {}, fullState[3] = {};   // sums of MHz over the windows counted in full
     bool wasOff = false;
+    unsigned vsyncHz = 60;
+    PE_parse_boot_argn("vsync", &vsyncHz, sizeof vsyncHz);
+    const unsigned pollMs = vsyncHz >= 90u ? 8u : 16u;
+    const unsigned pollScale = pollMs == 8u ? 2u : 1u;
     for (;;) {
         const bool screenOff = (&native_backlight_stats && native_backlight_stats[0] >= 4 && native_backlight_stats[2] == 0);
         if (screenOff != wasOff) {
             wasOff = screenOff;
             if (sheng_wifi_awdl_panel_power) sheng_wifi_awdl_panel_power(!screenOff);
         }
-        IOSleep(screenOff ? 64 : 16);
+        IOSleep(screenOff ? 64 : pollMs);
         const uint64_t t = mach_absolute_time(), dt = t - lastT;
         lastT = t;
         if (!dt) continue;
@@ -296,7 +300,7 @@ void governorThread(void *, wait_result_t) {
         const uint32_t powerMode = sheng_power_read_mode();
         const bool highPerf = !screenOff && powerMode == SHENG_PM_HIGH_POWER;
         const bool benchMode = !screenOff && powerMode >= SHENG_PM_BENCH;
-        const unsigned downNeed = highPerf ? 8u : 4u;
+        const unsigned downNeed = (highPerf ? 8u : 4u) * pollScale;
         native_cpufreq_rec rec = {};
         rec.abs = t;
         rec.flags = (boost ? 1 : 0) | (framing ? 2 : 0);
@@ -348,7 +352,7 @@ void governorThread(void *, wait_result_t) {
                     const unsigned cap = l.count > 3 ? l.count / 3 : 0;
                     if (want > cap) want = cap;
                 } else if (boost || benchMode) want = l.count - 1;
-                else if (quiet[d] < 12)
+                else if (quiet[d] < 12u * pollScale)
                     while (want + 1 < l.count && l.khz[want] * 2 < l.khz[l.count - 1]) ++want;
             }
             if (&native_heat_limit_pm) {

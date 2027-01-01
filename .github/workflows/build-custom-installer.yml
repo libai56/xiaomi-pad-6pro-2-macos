@@ -6,11 +6,11 @@ on:
       version:
         description: Installer version (X.Y.Z)
         type: string
-        default: "0.4.11"
+        default: "0.4.12"
       changes:
         description: Short changelog shown in the tablet updater
         type: string
-        default: "0.4.10 + Turbo 4档性能模式 + PR#34睡眠唤醒修复 + 120Hz硬件DFPS支持"
+        default: "0.4.12: DPU INTF1硬件120Hz VBlank锁相 + CPU/GPU 8ms疾速调频 + Turbo/PR#34"
 
 permissions:
   contents: read
@@ -77,6 +77,8 @@ jobs:
         working-directory: ${{ github.workspace }}/source
         run: |
           python3 scripts/check-liuqin-dfps.py
+          python3 scripts/check-liuqin-vblank.py
+          python3 scripts/check-gpu-levels.py
           python3 scripts/check-heat-limit.py
           python3 scripts/check-memory-speed.py
           python3 scripts/check-status.py
