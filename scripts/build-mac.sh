@@ -73,7 +73,10 @@ tools() {
     fi
     "$T/cargo/bin/rustup" toolchain install 1.98.0 --profile minimal --component rust-src --no-self-update ) & jobs+=($!)
   ( if [ ! -x "$T/mtools/bin/mcopy" ]; then
-      curl -fsSL --retry 3 https://ftp.gnu.org/gnu/mtools/mtools-4.0.49.tar.gz -o mtools.tar.gz; tar -xzf mtools.tar.gz; cd mtools-4.0.49
+      ( curl -fsSL --retry 2 --connect-timeout 15 https://ftp.gnu.org/gnu/mtools/mtools-4.0.49.tar.gz -o mtools.tar.gz \
+        || curl -fsSL --retry 2 --connect-timeout 15 https://mirrors.kernel.org/gnu/mtools/mtools-4.0.49.tar.gz -o mtools.tar.gz \
+        || curl -fsSL --retry 3 --connect-timeout 15 https://ftpmirror.gnu.org/mtools/mtools-4.0.49.tar.gz -o mtools.tar.gz )
+      tar -xzf mtools.tar.gz; cd mtools-4.0.49
       ./configure --prefix="$T/mtools" --disable-floppyd > configure.log 2>&1; make -j4 > make.log 2>&1; make install > install.log 2>&1
     fi ) & jobs+=($!)
   ( if [ ! -x "$T/bin/ipsw" ]; then
